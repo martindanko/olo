@@ -3,6 +3,8 @@
 #
 #   tools/package-deb.sh LIBINPUT_STAGE [OUT_DIR]
 #
+# OUT_DIR is dist/deb in this tree unless given (dist/ is ignored by git).
+#
 # Takes the release build in target/release as it is (build it first:
 # see "Building on Debian and Mint" in docs/HACKING.md) and lays it out
 # as tools/install-session.sh does, with /usr as the prefix: programs in
@@ -21,7 +23,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 STAGE=${1:?usage: tools/package-deb.sh LIBINPUT_STAGE [OUT_DIR]}
-OUT=${2:-/var/tmp/olo-deb}
+OUT=${2:-$PWD/dist/deb}
 LIBINPUT=$STAGE/usr/lib/olo/lib
 [ -e "$LIBINPUT/libinput.so.10" ] || { echo "no libinput.so.10 in $LIBINPUT" >&2; exit 1; }
 [ -x target/release/olo-app-server ] || { echo "no release build in target/release" >&2; exit 1; }
@@ -29,7 +31,9 @@ readelf -d target/release/olo-app-server | grep -q 'RUNPATH.*\[/usr/lib/olo/lib\
     || { echo "olo-app-server isn't linked with RUNPATH /usr/lib/olo/lib (docs/HACKING.md, \"Building on Debian and Mint\")" >&2; exit 1; }
 
 VERSION=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-VERSION=${VERSION:-0.0.0}+git$(git log -1 --format=%cd --date=format:%Y%m%d).$(git rev-parse --short HEAD)
+# (The commit's date and time before its hash, so a later commit is a
+# newer version to dpkg: hashes compared as text are in no order.)
+VERSION=${VERSION:-0.0.0}+git$(TZ=UTC git log -1 --format=%cd --date=format-local:%Y%m%d%H%M).$(git rev-parse --short HEAD)
 # Built from changes not committed yet: a later build is a newer version.
 git diff --quiet HEAD || VERSION=$VERSION.local$(date +%Y%m%d%H%M)
 ARCH=$(dpkg --print-architecture)
