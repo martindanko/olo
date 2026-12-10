@@ -13,3 +13,6 @@ docs/journal/.cache/
 docs/journal/journal.html
 __pycache__/
 /data/wallpapers/src/
+
+# Packages tools/package-deb.sh makes.
+/dist/

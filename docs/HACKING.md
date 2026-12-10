@@ -19272,7 +19272,7 @@ Installer and Deskbar's upgrades know only `dnf`. On Linux Mint 22
    finds 1.25 (undefined `libinput_plugin_system_*`). Then the rest:
    `jato build --release --workspace --exclude app_server` (a build of
    the whole workspace links app_server again, without the flags).
-4. `tools/package-deb.sh STAGE` lays the build out as
+4. `tools/package-deb.sh STAGE` (into `dist/deb`, which git ignores) lays the build out as
    `install-session.sh` does with `/usr` as the prefix (programs find
    `share/olo` beside their `bin`), stripped of debug info, with the
    libinput in `/usr/lib/olo/lib`, the session's entry in
