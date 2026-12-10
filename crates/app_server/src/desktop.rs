@@ -503,11 +503,15 @@ fn keep_brightness(settings: &mut Settings, current: &Settings) {
     }
 }
 
-/// Preserve `rex.notify_minded_subagents` when an incoming `SetSettings`
+/// Preserve `keyboard.commands` and `rex.notify_minded_subagents` when an incoming `SetSettings`
 /// payload (e.g. from a preceding Deskbar build) omitted the field, while
 /// honoring an explicit `false` (including Preferences' Defaults) and
 /// defaulting first-load to `false`.
-fn keep_omitted_rex_settings(settings: &mut Settings, current: &Settings) {
+fn keep_omitted_settings(settings: &mut Settings, current: &Settings) {
+    // The person's command shortcuts, from a client that predates them.
+    if settings.keyboard.commands.is_none() {
+        settings.keyboard.commands.clone_from(&current.keyboard.commands);
+    }
     if settings.rex.notify_minded_subagents_omitted.0 {
         settings.rex.notify_minded_subagents = current.rex.notify_minded_subagents;
         settings.rex.notify_minded_subagents_omitted.0 = false;
@@ -1694,6 +1698,28 @@ impl<B: Backend + 'static> AnvilState<B> {
         }
     }
 
+    /// Start a program of the person's own (a command shortcut,
+    /// `olo_protocol::CommandShortcut`) in the session, without a shell
+    /// and without waiting for it: `command` split as a shell would.
+    pub fn spawn_command(&self, name: &str, command: &str) {
+        let Some(argv) = shlex::split(command).filter(|a| !a.is_empty()) else {
+            warn!(name, command, "a command shortcut's command can't be split");
+            return;
+        };
+        let mut cmd = std::process::Command::new(&argv[0]);
+        cmd.args(&argv[1..]);
+        crate::realtime::start_off_kept(&mut cmd);
+        if let Some(socket) = &self.socket_name {
+            cmd.env("WAYLAND_DISPLAY", socket);
+        }
+        match cmd.spawn() {
+            Ok(mut child) => {
+                std::thread::spawn(move || child.wait());
+            }
+            Err(e) => warn!(name, program = argv[0], %e, "a command shortcut's program could not start"),
+        }
+    }
+
     /// Show workspace `index` on the active display.
     pub fn switch_workspace(&mut self, index: u32) {
         if let Some(o) = self.active_output() {
@@ -2427,7 +2453,7 @@ impl<B: Backend + 'static> AnvilState<B> {
         // Windowing modes and Main and Stack's places are kept as they are
         // chosen, not from a client's copy (which may be older).
         let own = self.rescue.as_ref().map_or(&self.settings, |r| &r.real);
-        keep_omitted_rex_settings(&mut settings, own);
+        keep_omitted_settings(&mut settings, own);
         settings.tiling.modes = own.tiling.modes.clone();
         settings.tiling.main_places = own.tiling.main_places.clone();
         settings.tiling.layouts = own.tiling.layouts.clone();
@@ -2510,7 +2536,7 @@ impl<B: Backend + 'static> AnvilState<B> {
         if !regrouped.is_empty() {
             self.regroup_apps(&regrouped);
         }
-        self.keymap.set_bindings(olo_protocol::shortcuts::bindings(&self.settings.keyboard.profile));
+        self.keymap.set_bindings(olo_protocol::shortcuts::bindings_with(&self.settings.keyboard.profile, self.settings.keyboard.commands.as_deref().unwrap_or_default()));
         self.chords_changed();
         self.keymap.set_chrome(olo_protocol::app_keys::chrome_keys(&self.settings.keyboard.profile));
         // Fewer workspaces: the windows on those gone join the last, and
@@ -2694,6 +2720,27 @@ mod settings_tests {
     }
 
     #[test]
+    fn command_shortcuts_survive_a_client_that_predates_them() {
+        let mut current = Settings::default();
+        current.keyboard.commands = Some(vec![olo_protocol::shortcuts::CommandShortcut { name: "Speak".into(), command: "speak".into(), keys: vec!["Cmd+Q".into()] }]);
+        let set = |wire: serde_json::Value| {
+            let olo_protocol::Request::SetSettings { settings: mut s } = serde_json::from_value(serde_json::json!({ "type": "set_settings", "settings": wire })).unwrap() else {
+                panic!("expected SetSettings");
+            };
+            keep_omitted_settings(&mut s, &current);
+            s.keyboard.commands
+        };
+        // An older Preferences or Deskbar sends its settings without them: kept.
+        let mut old = serde_json::to_value(&current).unwrap();
+        old["keyboard"].as_object_mut().unwrap().remove("commands");
+        assert_eq!(set(old), current.keyboard.commands);
+        // A newer one that removed the last of them: gone.
+        let mut cleared = serde_json::to_value(&current).unwrap();
+        cleared["keyboard"]["commands"] = serde_json::json!([]);
+        assert_eq!(set(cleared), Some(vec![]));
+    }
+
+    #[test]
     fn omitted_notify_minded_subagents_preserved_on_set_settings() {
         // First-load from a settings file without the field defaults to false.
         let loaded: Settings = serde_json::from_str("{}").unwrap();
@@ -2711,7 +2758,7 @@ mod settings_tests {
             panic!("expected SetSettings");
         };
         assert!(incoming_old.rex.notify_minded_subagents_omitted.0);
-        keep_omitted_rex_settings(&mut incoming_old, &current);
+        keep_omitted_settings(&mut incoming_old, &current);
         assert!(incoming_old.rex.notify_minded_subagents);
         assert!(!incoming_old.rex.notify_minded_subagents_omitted.0);
 
@@ -2723,12 +2770,12 @@ mod settings_tests {
             panic!("expected SetSettings");
         };
         assert!(!incoming_false.rex.notify_minded_subagents_omitted.0);
-        keep_omitted_rex_settings(&mut incoming_false, &current);
+        keep_omitted_settings(&mut incoming_false, &current);
         assert!(!incoming_false.rex.notify_minded_subagents);
 
         // In-process Defaults (`Settings::default()`) is also an explicit false.
         let mut defaults = Settings::default();
-        keep_omitted_rex_settings(&mut defaults, &current);
+        keep_omitted_settings(&mut defaults, &current);
         assert!(!defaults.rex.notify_minded_subagents);
     }
 }
