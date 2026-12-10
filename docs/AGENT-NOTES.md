@@ -8289,3 +8289,16 @@ above is of the days before). What met:
   account's default has no Token Pool and asks none (HACKING, "A daemon
   that isn't the account's own has no Token Pool");
   `OLO_ARMADA_POOL_SOCK` names one for it.
+
+## Building on Linux Mint (2026-12-10)
+
+- Mint 22.3 is Ubuntu 24.04 underneath: HACKING, "Building on Debian
+  and Mint", has the packages, the libinput 1.30 Olo bundles and the
+  separate link of `olo-app-server`.
+- rustup there left `~/.cargo/bin` off the shell's `PATH`: `jato` and
+  `cargo` aren't found by name until it is added.
+- `sudo` asks for a password: the person runs `apt` and `dpkg`
+  themselves.
+- A Cinnamon session is X11: scripts written for it read the selection
+  with `xclip`; under Olo they need `wl-clipboard` (`wl-paste
+  --primary`).
