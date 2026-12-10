@@ -8814,3 +8814,16 @@ nothing to deliver. The handover now waits for the two rules around Pi’s
 empty editor and the context footer below them. The fixture lets the
 first run exit before drawing those rows and checks the next run’s
 first prompt. [Pi 0.76’s editor](https://github.com/badlogic/pi-mono/blob/v0.76.0/packages/tui/src/components/editor.ts)
+
+## Building on Linux Mint (2026-12-10)
+
+- Mint 22.3 is Ubuntu 24.04 underneath: HACKING, "Building on Debian
+  and Mint", has the packages, the libinput 1.30 Olo bundles and the
+  separate link of `olo-app-server`.
+- rustup there left `~/.cargo/bin` off the shell's `PATH`: `jato` and
+  `cargo` aren't found by name until it is added.
+- `sudo` asks for a password: the person runs `apt` and `dpkg`
+  themselves.
+- A Cinnamon session is X11: scripts written for it read the selection
+  with `xclip`; under Olo they need `wl-clipboard` (`wl-paste
+  --primary`).

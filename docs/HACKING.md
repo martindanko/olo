@@ -19661,6 +19661,55 @@ daemon), then 1.2 ms a shell, most of it the battery's reading.
     it ran, its quick fine-tune 1.2 to 1.3 ms on about 2,000 examples;
     idle 0 context switches and 0 CPU over 10 s.
 
+## Building on Debian and Mint (tools/package-deb.sh)
+
+Olo is developed and released on Fedora; `tools/setup.sh`, the
+Installer and Deskbar's upgrades know only `dnf`. On Linux Mint 22
+(Ubuntu 24.04) and its kin it builds from source and installs as a
+`.deb`, tried on Mint 22.3 (2026-12-10):
+
+1. What `tools/needs.txt` lists, by Debian's names: `build-essential
+   clang libclang-dev nasm mold pkg-config git-lfs libwayland-dev
+   libxkbcommon-dev libinput-dev libudev-dev libgbm-dev libegl-dev
+   libdrm-dev libseat-dev libpixman-1-dev libdisplay-info-dev
+   libfreetype-dev libharfbuzz-dev libfontconfig-dev zlib1g-dev
+   liblzma-dev libbz2-dev libpipewire-0.3-dev libspa-0.2-dev libelf-dev
+   libgl1-mesa-dri libvulkan1 mesa-vulkan-drivers pipewire wireplumber
+   xdg-desktop-portal network-manager bluez bubblewrap passt python3-pil
+   dpkg-dev`, the fonts (`fonts-noto-core fonts-noto-cjk
+   fonts-dejavu-core fonts-liberation fonts-urw-base35
+   fonts-jetbrains-mono`), rustup and Jato. Debian has no `zig`: the
+   build goes on without the programs for Rex hosts (Token Pool's,
+   DiskBackup's, Armada's daemon, the helper's UDP link) and says so.
+2. **libinput 1.30, Olo's own.** app_server turns on the `input`
+   crate's `libinput_1_30` (its plugin system loads Olo's touch filter;
+   three-finger drag; the clickfinger map), and Ubuntu 24.04 has 1.25.
+   Build 1.30 with the prefix `/usr/lib/olo` into a staging folder
+   (`meson setup build src --prefix=/usr/lib/olo --libdir=lib
+   -Ddocumentation=false -Dtests=false -Ddebug-gui=false`, `ninja`,
+   `DESTDIR=STAGE meson install`; it needs `meson libmtdev-dev
+   libevdev-dev libwacom-dev`). The system's stays for the rest.
+3. **app_server linked on its own,** against that libinput, with
+   `RUNPATH /usr/lib/olo/lib`: `jato cargo rustc --release -p
+   app_server --bin olo-app-server -- -L native=STAGE/usr/lib/olo/lib
+   -C link-arg=-Wl,-rpath,/usr/lib/olo/lib`. `LIBRARY_PATH` doesn't
+   do: other crates' `-L /usr/lib/x86_64-linux-gnu` comes first and
+   finds 1.25 (undefined `libinput_plugin_system_*`). Then the rest:
+   `jato build --release --workspace --exclude app_server` (a build of
+   the whole workspace links app_server again, without the flags).
+4. `tools/package-deb.sh STAGE` lays the build out as
+   `install-session.sh` does with `/usr` as the prefix (programs find
+   `share/olo` beside their `bin`), stripped of debug info, with the
+   libinput in `/usr/lib/olo/lib`, the session's entry in
+   `/usr/share/wayland-sessions` (LightDM lists it) and the udev rules
+   in `/usr/lib/udev/rules.d`; `dpkg-shlibdeps` works out `Depends`.
+   It refuses an app_server without that `RUNPATH`. A tree with changes
+   not committed adds `.localYYYYMMDDHHMM` to the version, so apt takes
+   each build as newer. `sudo apt install ./olo_….deb` installs it.
+
+Deskbar's Upgrade can't write `/usr`: a newer Olo is a newer package.
+Olo Doctor, Updates and System still expect Fedora's packages.
+
 ## The Installer (apps/installer, tools/release.sh)
 
 **On a Fedora with no desktop** (a minimal install; Ben, 2026-11-15:
