@@ -8460,3 +8460,16 @@ above is of the days before). What met:
   dedicated account run its `olo-rex-link screen install --no-chrome`.
   `tools/dev/host-upgrade` updates only the calling user's `$HOME`, not
   `olo-agent-armada`'s desktop bundle.
+
+## Building on Linux Mint (2026-12-10)
+
+- Mint 22.3 is Ubuntu 24.04 underneath: HACKING, "Building on Debian
+  and Mint", has the packages, the libinput 1.30 Olo bundles and the
+  separate link of `olo-app-server`.
+- rustup there left `~/.cargo/bin` off the shell's `PATH`: `jato` and
+  `cargo` aren't found by name until it is added.
+- `sudo` asks for a password: the person runs `apt` and `dpkg`
+  themselves.
+- A Cinnamon session is X11: scripts written for it read the selection
+  with `xclip`; under Olo they need `wl-clipboard` (`wl-paste
+  --primary`).
