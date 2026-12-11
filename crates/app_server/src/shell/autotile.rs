@@ -4441,7 +4441,9 @@ impl<B: Backend + 'static> AnvilState<B> {
     }
 
     /// The dragged tile let go: on the middle of another tile, they swap;
-    /// on its edge, it goes beside it there (on another display too);
+    /// on its edge, it goes beside it there (on another display too); on
+    /// another display whose workspace there tiles nothing (Standard, or
+    /// auto-tiling with no window yet), it goes there, where it was let go;
     /// anywhere else, back to its tile.
     pub fn auto_dropped(&mut self, w: &WindowElement, pointer: Point<f64, Logical>) {
         if self.auto.moving.as_ref() != Some(w) {
@@ -4458,6 +4460,31 @@ impl<B: Backend + 'static> AnvilState<B> {
             return;
         };
         let to = (self.showing(&output), output.name());
+        // Onto another display with no tiles to go among: there, as any
+        // window moved there is (its tile left behind; an auto-tiling
+        // workspace takes it as its first), where it was let go. It went
+        // back to its tile, so a window dragged out of an auto-tiled
+        // display onto a Standard one never left it (Martin, 2026-12-11:
+        // "dragging a window between two displays doesn't work").
+        if output.name() != from.1 && !self.auto.trees.contains_key(&to) {
+            let at = self.space.element_location(w);
+            let own = w.user_data().get::<PreZoom>().and_then(|p| *p.0.borrow());
+            self.move_to_display_workspace(w, &output, to.0);
+            // Out of its tile, at its own size again (as Float Window takes
+            // one out: two thirds of the room if it never had one), where
+            // it was let go, kept inside the room there (clear of Deskbar,
+            // on the screen).
+            self.restore_frame(w);
+            if let Some(area) = self.tile_area(&output)
+                && self.space.element_location(w).is_some()
+            {
+                let min = self.min_frame(w);
+                let size = own.map(|o| o.size).unwrap_or_else(|| smithay::utils::Size::from(((area.size.w * 2 / 3).max(min.w), (area.size.h * 2 / 3).max(min.h))));
+                self.set_frame(w, fit(Rectangle::new(at.unwrap_or(area.loc), size), min, area), false);
+            }
+            self.auto.dirty = true;
+            return;
+        }
         let (Some(area), true) = (self.tile_area(&output), self.auto.trees.contains_key(&to)) else {
             self.auto.dirty = true;
             self.auto_tick();
