@@ -19687,7 +19687,8 @@ daemon), then 1.2 ms a shell, most of it the battery's reading.
 Olo is developed and released on Fedora; `tools/setup.sh`, the
 Installer and Deskbar's upgrades know only `dnf`. On Linux Mint 22
 (Ubuntu 24.04) and its kin it builds from source and installs as a
-`.deb`, tried on Mint 22.3 (2026-12-10):
+`.deb`, tried on Mint 22.3 (2026-12-10). [DEBIAN.md](DEBIAN.md) has the
+same steps as a guide to follow from a fresh install:
 
 1. What `tools/needs.txt` lists, by Debian's names: `build-essential
    clang libclang-dev nasm mold pkg-config git-lfs libwayland-dev
