@@ -54,7 +54,7 @@ done
 find "$ROOT/usr/bin" -type f -print0 | xargs -0 -P "$(nproc)" -n 4 strip --strip-debug
 
 # Their data.
-cp -r data/brand data/fonts data/ocr data/words "$ROOT/usr/share/olo/"
+cp -r data/brand data/face data/fonts data/ocr data/words "$ROOT/usr/share/olo/"
 mkdir -p "$ROOT/usr/share/olo/icons" && cp -r data/icons/svg "$ROOT/usr/share/olo/icons/"
 for theme in data/themes/*/; do
     theme=${theme%/}
@@ -64,6 +64,12 @@ done
 # The wallpapers (1.6 GB) go in a package of their own, olo-wallpapers,
 # below: they rarely change, and with them the one package was over the
 # 2 GiB a GitHub release can hold in a file.
+
+# Face unlock's PAM module, which Preferences ▸ Security installs into
+# this system's PAM folder (olo-faced install): kept in lib/olo, out of
+# /usr/bin, where Preferences looks for it.
+install -m 644 target/release/libpam_olo_face.so "$ROOT/usr/lib/olo/libpam_olo_face.so"
+strip --strip-debug "$ROOT/usr/lib/olo/libpam_olo_face.so"
 
 # The bundled libinput: the library, its quirks and its plugin folder.
 cp -a "$LIBINPUT" "$ROOT/usr/lib/olo/"
