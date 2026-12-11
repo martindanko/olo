@@ -29,6 +29,8 @@ env:
   UPSTREAM: https://github.com/benmyles/olo
   RELEASE_TAG: apt
   GH_TOKEN: ${{ github.token }}
+  # gh works outside the checkout too (Publish runs in the repository folder).
+  GH_REPO: ${{ github.repository }}
 
 jobs:
   build:
