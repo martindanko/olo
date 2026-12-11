@@ -61,7 +61,9 @@ for theme in data/themes/*/; do
     mkdir -p "$ROOT/usr/share/olo/themes/${theme##*/}"
     cp -r "$theme/icons" "$ROOT/usr/share/olo/themes/${theme##*/}/"
 done
-cp -r data/wallpapers "$ROOT/usr/share/olo/"
+# The wallpapers (1.6 GB) go in a package of their own, olo-wallpapers,
+# below: they rarely change, and with them the one package was over the
+# 2 GiB a GitHub release can hold in a file.
 
 # The bundled libinput: the library, its quirks and its plugin folder.
 cp -a "$LIBINPUT" "$ROOT/usr/lib/olo/"
@@ -88,7 +90,7 @@ Version: $VERSION
 Architecture: $ARCH
 Maintainer: Olo builders <noreply@olo-desktop.com>
 Installed-Size: $SIZE
-Depends: $SHLIBS, $RUNTIME
+Depends: $SHLIBS, $RUNTIME, olo-wallpapers
 Recommends: fprintd, fonts-noto-cjk, fonts-urw-base35, fonts-jetbrains-mono
 Section: x11
 Priority: optional
@@ -110,3 +112,32 @@ chmod 755 "$ROOT/DEBIAN/postinst"
 DEB=$OUT/olo_${VERSION}_${ARCH}.deb
 dpkg-deb --root-owner-group -Zzstd --build "$ROOT" "$DEB" > /dev/null
 echo "$DEB"
+
+# olo-wallpapers, versioned by the last commit that changed them, so it
+# is built again only when they change. It takes over the files of an
+# olo package from before the split (Replaces and Breaks).
+WP_VERSION=1.0+git$(TZ=UTC git log -1 --format=%cd --date=format-local:%Y%m%d%H%M -- data/wallpapers)
+WP=$OUT/olo-wallpapers_${WP_VERSION}_all.deb
+if [ ! -e "$WP" ]; then
+    WROOT=$OUT/root-wallpapers
+    rm -rf "$WROOT" && mkdir -p "$WROOT/DEBIAN" "$WROOT/usr/share/olo"
+    cp -r data/wallpapers "$WROOT/usr/share/olo/"
+    cat > "$WROOT/DEBIAN/control" <<EOF
+Package: olo-wallpapers
+Version: $WP_VERSION
+Architecture: all
+Maintainer: Olo builders <noreply@olo-desktop.com>
+Installed-Size: $(du -sk --exclude=DEBIAN "$WROOT" | cut -f1)
+Replaces: olo (<< 0.1.0+git202612111435)
+Breaks: olo (<< 0.1.0+git202612111435)
+Section: x11
+Priority: optional
+Homepage: https://olo-desktop.com
+Description: Olo Desktop's wallpapers
+ The pictures Olo Desktop offers for the desktop's background.
+EOF
+    # The pictures are compressed already: zstd at its fastest level.
+    dpkg-deb --root-owner-group -Zzstd -z1 --build "$WROOT" "$WP" > /dev/null
+    rm -rf "$WROOT"
+fi
+echo "$WP"
