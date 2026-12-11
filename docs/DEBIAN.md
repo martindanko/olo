@@ -170,11 +170,13 @@ want to go back.
 
 The fork at `martindanko/olo` builds the packages each night on GitHub
 Actions (`.github/workflows/debian-packages.yml`). The workflow puts the
-`mint-local` branch on top of upstream's `main` and builds it on Ubuntu
+fork's default branch on top of upstream's `main` and builds it on Ubuntu
 24.04. It then publishes the packages as an apt repository in the fork's
 release named `apt`. It builds nothing when neither branch has changed.
-When `mint-local` no longer rebases cleanly, the run fails and GitHub
-emails the fork's owner, who rebases the branch by hand.
+When the branch no longer rebases cleanly, the run fails and GitHub
+emails the fork's owner, who rebases the branch by hand. That fork's
+default branch is `mint-local`: this branch plus a few changes of its
+owner's that upstream hasn't merged yet.
 
 To install from it once, on Ubuntu 24.04 or Mint 22:
 
@@ -198,8 +200,9 @@ the 2 GiB that GitHub allows for one file in a release.
 To run the same workflow on a fork of your own:
 
 1. Make the fork's default branch the one the workflow builds
-   (`mint-local`, or change `BRANCH` in the workflow). GitHub runs a
-   scheduled workflow only from the default branch.
+   (`debian-packaging`, or a branch of your own with your changes on
+   top of it). GitHub runs a scheduled workflow only from the default
+   branch.
 2. Enable Actions on the fork, in its Actions tab.
 3. Make a signing key and give its private half to the workflow as the
    secret `APT_SIGNING_KEY`:

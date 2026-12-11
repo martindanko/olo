@@ -1,4 +1,5 @@
-# Each night: put mint-local on top of upstream's main, build Olo for
+# Each night: put the fork's default branch on top of upstream's main
+# (a run started by hand: the branch it was started on), build Olo for
 # Debian, Ubuntu and Linux Mint, and publish the packages as an apt
 # repository in this fork's release "apt" (docs/DEBIAN.md, "Installing
 # with apt"). Nothing is built when neither branch has changed since
@@ -25,7 +26,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  BRANCH: mint-local
+  BRANCH: ${{ github.ref_name }}
   UPSTREAM: https://github.com/benmyles/olo
   RELEASE_TAG: apt
   GH_TOKEN: ${{ github.token }}
@@ -173,7 +174,7 @@ jobs:
         run: |
           gh release view "$RELEASE_TAG" > /dev/null 2>&1 || gh release create "$RELEASE_TAG" \
             --title "Olo apt repository" --prerelease --target "$BRANCH" \
-            --notes "Olo built each night from mint-local for Debian, Ubuntu and Linux Mint. See docs/DEBIAN.md on mint-local to install it with apt."
+            --notes "Olo built each night from the $BRANCH branch for Debian, Ubuntu and Linux Mint. docs/DEBIAN.md on that branch says how to install it with apt."
           cd /var/tmp/repo
           # The packages first, then the index that names them.
           gh release upload "$RELEASE_TAG" --clobber ./*.deb
