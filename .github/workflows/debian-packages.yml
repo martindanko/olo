@@ -1,0 +1,183 @@
+# Each night: put mint-local on top of upstream's main, build Olo for
+# Debian, Ubuntu and Linux Mint, and publish the packages as an apt
+# repository in this fork's release "apt" (docs/DEBIAN.md, "Installing
+# with apt"). Nothing is built when neither branch has changed since
+# the last build.
+#
+# It runs on a fork only: upstream has no use for it.
+name: Debian packages
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Build even if nothing has changed"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: debian-packages
+  cancel-in-progress: false
+
+env:
+  BRANCH: mint-local
+  UPSTREAM: https://github.com/benmyles/olo
+  RELEASE_TAG: apt
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  build:
+    if: github.repository != 'benmyles/olo'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - name: Check out the branch, without the large files yet
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.BRANCH }}
+          fetch-depth: 0
+          lfs: false
+
+      - name: Put the branch on top of upstream's main
+        id: sync
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch "$UPSTREAM" main
+          # What is built: the branch's own commit and upstream's. (The
+          # rebased branch isn't pushed: the workflow's token may not push
+          # commits that change a workflow, as one of the branch's does.)
+          echo "commit=$(git rev-parse HEAD)+$(git rev-parse FETCH_HEAD)" >> "$GITHUB_OUTPUT"
+          if ! GIT_LFS_SKIP_SMUDGE=1 git rebase FETCH_HEAD; then
+            git rebase --abort
+            echo "::error::$BRANCH no longer rebases cleanly onto upstream's main: rebase it by hand and push it."
+            exit 1
+          fi
+
+      - name: Decide whether to build
+        id: decide
+        run: |
+          built=$(gh release download "$RELEASE_TAG" -p built-commit -O - 2>/dev/null || true)
+          if [ "$built" = "${{ steps.sync.outputs.commit }}" ] && [ "${{ inputs.force }}" != "true" ]; then
+            echo "Already built ${built}: nothing to do."
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Make room on the disk
+        if: steps.decide.outputs.build == 'true'
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup \
+            /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/share/swift
+          sudo docker image prune --all --force > /dev/null || true
+          df -h /
+
+      - name: Install the packages Olo builds with
+        if: steps.decide.outputs.build == 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential clang libclang-dev nasm mold pkg-config make perl python3 m4 git-lfs \
+            libwayland-dev libxkbcommon-dev libinput-dev libudev-dev libgbm-dev libegl-dev libdrm-dev \
+            libseat-dev libpixman-1-dev libdisplay-info-dev libfreetype-dev libharfbuzz-dev \
+            libfontconfig-dev zlib1g-dev liblzma-dev libbz2-dev libpipewire-0.3-dev libspa-0.2-dev \
+            libelf-dev dpkg-dev apt-utils meson ninja-build libmtdev-dev libevdev-dev libwacom-dev
+
+      - name: Restore the large files kept from earlier builds
+        if: steps.decide.outputs.build == 'true'
+        run: git lfs ls-files -l | cut -d' ' -f1 | sort > "$RUNNER_TEMP/lfs-ids" && cp "$RUNNER_TEMP/lfs-ids" lfs-ids.txt
+
+      - uses: actions/cache@v4
+        if: steps.decide.outputs.build == 'true'
+        with:
+          path: .git/lfs/objects
+          key: lfs-${{ hashFiles('lfs-ids.txt') }}
+          restore-keys: lfs-
+
+      - name: Fetch the large files that are new
+        if: steps.decide.outputs.build == 'true'
+        run: |
+          # From upstream, which has every one of them.
+          git config lfs.url "$UPSTREAM.git/info/lfs"
+          git lfs pull
+
+      - uses: actions/cache@v4
+        id: libinput
+        if: steps.decide.outputs.build == 'true'
+        with:
+          path: /var/tmp/olo-libinput/stage
+          key: libinput-1.30.0-ubuntu-24.04
+
+      - name: Build libinput 1.30 for Olo's window server
+        if: steps.decide.outputs.build == 'true' && steps.libinput.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p /var/tmp/olo-libinput && cd /var/tmp/olo-libinput
+          git clone --depth 1 --branch 1.30.0 https://gitlab.freedesktop.org/libinput/libinput.git src
+          meson setup build src --prefix=/usr/lib/olo --libdir=lib --buildtype=release \
+            -Ddocumentation=false -Dtests=false -Ddebug-gui=false
+          ninja -C build
+          DESTDIR=/var/tmp/olo-libinput/stage meson install -C build
+
+      - name: Build Olo
+        if: steps.decide.outputs.build == 'true'
+        env:
+          # No debug info: the package strips it anyway, and the build
+          # needs a fraction of the disk without it.
+          CARGO_PROFILE_RELEASE_DEBUG: "0"
+          CARGO_INCREMENTAL: "0"
+        run: |
+          S=/var/tmp/olo-libinput/stage/usr/lib/olo/lib
+          cargo rustc --locked --release -p app_server --bin olo-app-server -- \
+            -L native=$S -C link-arg=-Wl,-rpath,/usr/lib/olo/lib
+          cargo build --locked --release --workspace --exclude app_server
+          df -h /
+
+      - name: Make the packages
+        if: steps.decide.outputs.build == 'true'
+        run: |
+          mkdir -p /var/tmp/debs
+          # olo-wallpapers is built only when its version is new to the repository.
+          gh release download "$RELEASE_TAG" -p Packages -D /var/tmp/repo 2>/dev/null || mkdir -p /var/tmp/repo
+          wp=1.0+git$(TZ=UTC git log -1 --format=%cd --date=format-local:%Y%m%d%H%M -- data/wallpapers)
+          if grep -q "^Version: $wp$" /var/tmp/repo/Packages 2>/dev/null; then
+            touch "/var/tmp/debs/olo-wallpapers_${wp}_all.deb"
+          fi
+          tools/package-deb.sh /var/tmp/olo-libinput/stage /var/tmp/debs
+          find /var/tmp/debs -name '*.deb' -empty -delete
+          rm -rf /var/tmp/debs/root /var/tmp/debs/shlibs
+          ls -la /var/tmp/debs
+
+      - name: Add them to the apt repository
+        if: steps.decide.outputs.build == 'true'
+        env:
+          SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
+        run: |
+          [ -n "$SIGNING_KEY" ] || { echo "::error::Add the secret APT_SIGNING_KEY (docs/DEBIAN.md)."; exit 1; }
+          export GNUPGHOME=/var/tmp/gnupg && mkdir -m 700 -p "$GNUPGHOME"
+          printf '%s\n' "$SIGNING_KEY" | gpg --batch --import
+          export APT_SIGNING_KEY=$(gpg --list-secret-keys --with-colons | awk -F: '/^fpr/{print $10; exit}')
+          tools/apt-repo.sh /var/tmp/repo /var/tmp/debs/*.deb
+          gpg --export "$APT_SIGNING_KEY" > /var/tmp/repo/olo.gpg
+          echo "${{ steps.sync.outputs.commit }}" > /var/tmp/repo/built-commit
+
+      - name: Publish
+        if: steps.decide.outputs.build == 'true'
+        run: |
+          gh release view "$RELEASE_TAG" > /dev/null 2>&1 || gh release create "$RELEASE_TAG" \
+            --title "Olo apt repository" --prerelease --target "$BRANCH" \
+            --notes "Olo built each night from mint-local for Debian, Ubuntu and Linux Mint. See docs/DEBIAN.md on mint-local to install it with apt."
+          cd /var/tmp/repo
+          # The packages first, then the index that names them.
+          gh release upload "$RELEASE_TAG" --clobber ./*.deb
+          gh release upload "$RELEASE_TAG" --clobber Packages Packages.gz Release InRelease Release.gpg olo.gpg built-commit
+          # Remove packages the index no longer names.
+          keep=$(sed -n 's|^Filename: \./||p' Packages)
+          gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name' | grep '\.deb$' | while read -r a; do
+            grep -qxF "$a" <<< "$keep" || gh release delete-asset "$RELEASE_TAG" "$a" --yes
+          done
