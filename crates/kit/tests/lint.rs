@@ -30,6 +30,9 @@
 //! column sorts nothing; a column as wide as its title shows it whole
 //! when its list is sorted by it.
 
+#[path = "../../../tools/dev/test_dir.rs"]
+mod test_dir;
+
 use olo_kit::{
     Child, Cx, Element, ParentElement as _, Styled as _, View, WindowOptions, div,
     lint::{Found, Lint, assert_clean},
@@ -1885,6 +1888,120 @@ fn ui_lint_a_multiline_fields_long_hint_wraps_in_it() {
     assert!(field.height >= 3.0 * f32::from(line) - 0.5, "its hint isn't on the lines it takes: {} tall", field.height);
 }
 
+#[test]
+fn a_short_scroll_bar_gives_the_knob_the_whole_track() {
+    use olo_kit::{MouseButton, ScrollHandle, point, widgets::ScrollView};
+
+    struct Well {
+        vertical: bool,
+        length: f32,
+        scroll: ScrollHandle,
+    }
+    impl View for Well {
+        type Message = ();
+
+        fn body(&mut self, _: &mut Cx<Self>) -> Element {
+            let (w, h) = if self.vertical { (80.0, self.length) } else { (self.length, 80.0) };
+            let content = div().flex_shrink_0().w(px(if self.vertical { 40.0 } else { 400.0 })).h(px(if self.vertical { 400.0 } else { 40.0 }));
+            let view = ScrollView::new(&self.scroll).border(false).vertical(self.vertical).horizontal(!self.vertical).child(content);
+            div().size_full().child(div().w(px(w)).h(px(h)).child(view))
+        }
+    }
+
+    let _lint = Lint::new();
+    const HANG_GUARD: std::time::Duration = std::time::Duration::from_secs(75);
+    let queued = |rx: std::sync::mpsc::Receiver<()>| rx.recv_timeout(HANG_GUARD).expect("the display thread takes the input");
+    for vertical in [true, false] {
+        for length in [21.0, 46.0, 8.0, 80.0] {
+            let window = olo_kit::open_window(WindowOptions::new("Scroll", 128.0, 128.0), move |_| Well { vertical, length, scroll: ScrollHandle::new() });
+            ask(&window, |_, _| ());
+            let nodes = olo_kit::lint::nodes(&window);
+            let arrows = nodes.iter().filter(|n| n.role == "Button").count();
+            assert_eq!(arrows, if length > 46.0 { 2 } else { 0 }, "{length} pt bar: {nodes:?}");
+            let track = nodes.iter().find(|n| n.role == "ScrollBar").expect("the scroll bar");
+            let (from, to) = if length > 46.0 {
+                (length - 7.0, length - 7.0)
+            } else {
+                assert_eq!(if vertical { track.height } else { track.width }, length);
+                (3.0, length - 2.0)
+            };
+            let along = |at| if vertical { point(px(track.x + 7.0), px(at)) } else { point(px(at), px(track.y + 7.0)) };
+            let (start, end) = (along(from), along(to));
+            queued(ask(&window, move |_, cx| cx.headless_move(start, None, Default::default())));
+            queued(ask(&window, move |_, cx| cx.headless_button(start, MouseButton::Left, true)));
+            queued(ask(&window, move |_, cx| cx.headless_move(end, Some(MouseButton::Left), Default::default())));
+            queued(ask(&window, move |_, cx| cx.headless_button(end, MouseButton::Left, false)));
+            let offset = || ask(&window, |v, _| if v.vertical { -v.scroll.offset().y } else { -v.scroll.offset().x });
+            match length {
+                8.0 => assert_eq!(offset(), px(0.0), "the gutter took a click"),
+                80.0 => assert!(offset() > px(0.0), "the forward arrow did nothing"),
+                _ => {
+                    let last = px(400.0 - length);
+                    assert_eq!(offset(), last, "the knob did not reach the end");
+                    queued(ask(&window, move |_, cx| cx.headless_button(start, MouseButton::Left, true)));
+                    queued(ask(&window, move |_, cx| cx.headless_button(start, MouseButton::Left, false)));
+                    assert!(offset() < last, "the track did not page back");
+                }
+            }
+            window.close();
+        }
+    }
+}
+
+#[test]
+fn clicking_and_dragging_in_scrolled_text_uses_the_visible_lines() {
+    use olo_kit::{MouseButton, point, style};
+
+    let _lint = Lint::new();
+    let window = olo_kit::open_window(WindowOptions::new("Message", 212.0, 122.0), hinted);
+    let lines = [
+        "First line",
+        "    agent 01a2: the poll finished after journal entry 141",
+        "",
+        "error[E0308]: expected a build artifact, found a file entry in the output",
+        "Build failed",
+        "commit",
+        "Last line",
+    ];
+    let expected = lines.join("\n");
+    let commit = expected.find("commit").unwrap();
+    let error = expected.find("Build failed").unwrap();
+    let queued = |rx: std::sync::mpsc::Receiver<()>| rx.recv_timeout(std::time::Duration::from_secs(10)).expect("the display thread takes the input");
+    let selection = || ask(&window, |v, cx| v.field.read(cx).selection());
+    for ending in ["\n", "\r\n", "\r"] {
+        let pasted = lines.join(ending);
+        ask(&window, move |v, cx| {
+            v.field.update(cx, |f, cx| {
+                f.select_all_text(cx);
+                f.insert(&pasted, cx);
+            });
+            v.scroll.scroll_to_bottom(cx);
+        });
+        assert_eq!(ask(&window, |v, cx| v.field.read(cx).text().to_owned()), expected);
+        let (offset, line) = ask(&window, |v, cx| (v.scroll.offset().y, TextField::line_height_for(cx.scale_factor(), style::PLAIN_SIZE)));
+        assert!(offset < px(0.0), "the message must overflow the well");
+        let field = olo_kit::lint::nodes(&window).into_iter().find(|n| n.role == "TextInput").expect("the message field");
+        let start = point(px(field.x + 1.0), px(field.y + field.height) - line * 1.5);
+        let end = point(start.x + px(90.0), start.y);
+
+        queued(ask(&window, move |_, cx| cx.headless_move(start, None, Default::default())));
+        queued(ask(&window, move |_, cx| cx.headless_button(start, MouseButton::Left, true)));
+        queued(ask(&window, move |_, cx| cx.headless_button(start, MouseButton::Left, false)));
+        assert_eq!(selection(), commit..commit, "click with {ending:?} line breaks");
+
+        queued(ask(&window, |_, cx| cx.headless_key("up")));
+        assert_eq!(selection(), error..error, "Up from the clicked line");
+        queued(ask(&window, |_, cx| cx.headless_key("down")));
+        assert_eq!(selection(), commit..commit, "Down returns to the clicked line");
+
+        queued(ask(&window, move |_, cx| cx.headless_button(start, MouseButton::Left, true)));
+        queued(ask(&window, move |_, cx| cx.headless_move(end, Some(MouseButton::Left), Default::default())));
+        queued(ask(&window, move |_, cx| cx.headless_button(end, MouseButton::Left, false)));
+        assert_eq!(selection(), commit..commit + "commit".len(), "drag with {ending:?} line breaks");
+    }
+    window.close();
+}
+
 /// A table of decisions `width` wide: in each row words to read, words that
 /// wrap over lines, and two buttons.
 struct Decisions {
@@ -2291,18 +2408,15 @@ fn in_a_home_of_its_own(name: &str) -> Option<std::path::PathBuf> {
     if let Some(home) = std::env::var_os(CHILD_HOME) {
         return Some(home.into());
     }
-    let scratch = std::env::var_os("TMPDIR").map(std::path::PathBuf::from).filter(|p| p.is_absolute()).unwrap_or_else(|| "/var/tmp".into());
-    let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos();
-    let home = scratch.join(format!("olo-kit-test-{}-{since}", std::process::id()));
-    std::fs::create_dir_all(&home).unwrap();
+    let scratch = test_dir::new("kit-");
+    let home = scratch.path();
     let out = std::process::Command::new(std::env::current_exe().unwrap())
         .args([name, "--exact", "--nocapture", "--test-threads", "1"])
-        .env(CHILD_HOME, &home)
-        .env("HOME", &home)
+        .env(CHILD_HOME, home)
+        .env("HOME", home)
         .env("XDG_CACHE_HOME", home.join("cache"))
         .output()
         .unwrap();
-    let _ = std::fs::remove_dir_all(&home);
     let said = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     assert!(out.status.success() && said.contains("1 passed"), "{name}, in a home of its own:\n{said}");
     None
@@ -2326,7 +2440,7 @@ fn ui_lint_a_picture_dropped_by_its_contents_is_handed_over_as_a_file() {
         let at = point(px(x), px(50.0));
         let types = vec!["text/x-moz-url".to_owned(), "application/octet-stream;name=\"sun.png\"".to_owned(), "text/html".to_owned(), "text/plain;charset=utf-8".to_owned()];
         let events = [
-            FileDropEvent::Offered(DropOffer { types, copy: true, ..Default::default() }),
+            FileDropEvent::Offered { offer: DropOffer { types, copy: true, ..Default::default() }, position: at },
             FileDropEvent::Entered { position: at, paths: Default::default() },
             FileDropEvent::Pending { position: at },
             FileDropEvent::Contents { position: at, name: "sun.png".into(), data: PICTURE.to_vec() },

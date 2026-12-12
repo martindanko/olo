@@ -175,8 +175,6 @@ pub(crate) fn logical(o: &OutputInfo) -> (f64, f64) {
     (w as f64 / o.scale.max(0.1), h as f64 / o.scale.max(0.1))
 }
 
-const ROTATION_NAMES: [&str; 4] = ["Standard", "90°", "180°", "270°"];
-
 /// The name shown for `o`, with its connector when another screen would
 /// have the same name.
 /// A display's name, with the number it goes by among several ("D1
@@ -461,7 +459,7 @@ fn display_box(ui: &mut Ui, o: &OutputInfo, outputs: &[OutputInfo], power: Optio
     rates.dedup();
     let rate_texts: Vec<String> = rates.iter().map(|&r| hz_text(r)).collect();
     let scale_texts: Vec<String> = SCALES.iter().map(|&s| scale_text(s)).collect();
-    let rotation_texts: Vec<String> = ROTATION_NAMES.iter().map(|s| s.to_string()).collect();
+    let rotation_texts = vec![olo_kit::tr!("Standard").to_owned(), "90°".into(), "180°".into(), "270°".into()];
     // With other displays: extend the desktop, or show another display's
     // picture.
     let sources: Vec<OutputInfo> = outputs.iter().filter(|x| x.name != o.name && x.mirror_of.is_none()).cloned().collect();
@@ -472,7 +470,15 @@ fn display_box(ui: &mut Ui, o: &OutputInfo, outputs: &[OutputInfo], power: Optio
     // as wide as the widest of their choices, a mirror's too: two widths
     // side by side, 112 beside 240, read as a mistake, and a mirror's name
     // was cut short: both looks and Opus's review, 2026-11-29.)
-    let field = field_width(names.iter().chain(&rate_texts).chain(&scale_texts).chain(&rotation_texts).chain(&uses)).max(panel_field);
+    // Line up Identify with the right edge of Use as. Leave room for the
+    // main display note or checkbox beside the button.
+    let mut field = field_width(names.iter().chain(&rate_texts).chain(&scale_texts).chain(&rotation_texts).chain(&uses)).max(panel_field);
+    if !uses.is_empty() && o.mirror_of.is_none() {
+        let note = style::text_width(olo_kit::tr!("Main display: the desktop is here."), style::PLAIN_SIZE, style::ui_font(FontWeight::NORMAL));
+        let left = olo_kit::widgets::check_box_width("Make this the main display").max(m::TEXT_INSET + f32::from(note).ceil());
+        let row = left + m::SPACING + olo_kit::widgets::button_width("Identify", false);
+        field = field.max((row / 2.0).ceil() * 2.0);
+    }
     // A new mode, to be kept or reverted (to what worked before, even
     // after several changes).
     let change = {
@@ -544,7 +550,7 @@ fn display_box(ui: &mut Ui, o: &OutputInfo, outputs: &[OutputInfo], power: Optio
         let mirrored = outputs.iter().any(|x| x.mirror_of.as_ref() == Some(&o.name));
         let (name, server) = (o.name.clone(), server.clone());
         ui.enabled_if(!mirrored, |ui| {
-            menu(ui, format!("use-{}", o.name), uses, now, "Use as:", label_w, Some(field), move |i| {
+            menu(ui, format!("use-{}", o.name), uses, now, olo_kit::en!("Use as:"), label_w, Some(field), move |i| {
                 let mirror = match i.checked_sub(1).and_then(|i| sources.get(i)) {
                     None => String::new(),
                     Some(x) if x.key.is_empty() => x.name.clone(),
@@ -580,6 +586,7 @@ fn display_box(ui: &mut Ui, o: &OutputInfo, outputs: &[OutputInfo], power: Optio
                 .flex_row()
                 .items_center()
                 .gap(px(m::SPACING))
+                .max_w(px(label_w + field))
                 .pl(px(label_w))
                 .child(div().flex_1().min_w_0().child(left))
                 .child(Button::new("Identify").on_click(move |_, _| server.identify_outputs())),
@@ -695,24 +702,26 @@ const MODES: [olo_protocol::panels::TextMode; 4] = {
 /// it takes it to be and why) and then each choice.
 fn panel_choices(panel: &olo_protocol::panels::Panel) -> [Vec<String>; 3] {
     use olo_protocol::panels::{Source, Subpixel, TextMode};
+    use olo_kit::words::tr;
     let from = |source: Source| match source {
-        Source::Display => "the display says",
-        Source::Guess => "Olo's guess",
-        Source::Setting => "your choice",
+        Source::Display => tr("the display says"),
+        Source::Guess => tr("Olo's guess"),
+        Source::Setting => tr("your choice"),
     };
-    let auto = |what: &str, why: &str| format!("Automatic: {what} ({why})");
-    let mut techs = vec![if panel.technology_from == Source::Setting { "Automatic".to_string() } else { auto(panel.technology.label(), from(panel.technology_from)) }];
-    techs.extend(TECHS.iter().map(|t| t.label().to_string()));
-    let mut stripes = vec![if panel.subpixel_from == Source::Setting { "Automatic".to_string() } else { auto(panel.subpixel.label(), from(panel.subpixel_from)) }];
-    stripes.extend(STRIPES.iter().map(|s| s.label().to_string()));
+    let automatic = || tr("Automatic").to_owned();
+    let auto = |what, source| olo_kit::tr!("Automatic: {} ({})", tr(what), from(source));
+    let mut techs = vec![if panel.technology_from == Source::Setting { automatic() } else { auto(panel.technology.label(), panel.technology_from) }];
+    techs.extend(TECHS.iter().map(|t| tr(t.label()).to_owned()));
+    let mut stripes = vec![if panel.subpixel_from == Source::Setting { automatic() } else { auto(panel.subpixel.label(), panel.subpixel_from) }];
+    stripes.extend(STRIPES.iter().map(|s| tr(s.label()).to_owned()));
     let label = |t: TextMode| match t {
-        TextMode::Subpixel(Subpixel::Bgr) => olo_kit::words::tr("Subpixel, BGR order").to_string(),
-        TextMode::Subpixel(_) => olo_kit::words::tr("Subpixel, RGB order").to_string(),
-        t => t.label().to_string(),
+        TextMode::Subpixel(Subpixel::Bgr) => tr("Subpixel, BGR order"),
+        TextMode::Subpixel(_) => tr("Subpixel, RGB order"),
+        t => tr(t.label()),
     };
     let current = panel.text.unwrap_or(TextMode::Hinted);
-    let mut texts = vec![if panel.text_from == Source::Setting { "Automatic".to_string() } else { format!("Automatic: {}", label(current)) }];
-    texts.extend(MODES.iter().map(|t| label(*t)));
+    let mut texts = vec![if panel.text_from == Source::Setting { automatic() } else { olo_kit::tr!("Automatic: {}", label(current)) }];
+    texts.extend(MODES.iter().map(|t| label(*t).to_owned()));
     [techs, stripes, texts]
 }
 
@@ -912,6 +921,7 @@ fn graphics(ui: &mut Ui, outputs: &[OutputInfo], st: &mut State) {
         return;
     }
     let label_w = 90.0;
+    let boot_known = gpus.iter().any(|g| g.boot);
     ui.bbox("Graphics", |ui| {
         for g in &gpus {
             // The displays connected to it now, by name; else its ports.
@@ -919,7 +929,13 @@ fn graphics(ui: &mut Ui, outputs: &[OutputInfo], st: &mut State) {
             // lines level however the value wraps.)
             let shown: Vec<String> = outputs.iter().filter(|o| g.connectors.contains(&o.name)).map(|o| shown_name(o, outputs)).collect();
             let what = if shown.is_empty() { olo_kit::tr!("nothing now (its ports: {})", if g.connectors.is_empty() { olo_kit::words::tr("none").into() } else { g.connectors.join(", ") }) } else { shown.join(", ") };
-            let label = if g.boot { "Built in:" } else { "Second:" };
+            let label = if g.boot {
+                "Built in:"
+            } else if boot_known {
+                "Second:"
+            } else {
+                "GPU:"
+            };
             ui.add(
                 div()
                     .flex()
@@ -928,11 +944,13 @@ fn graphics(ui: &mut Ui, outputs: &[OutputInfo], st: &mut State) {
                     .child(div().flex_1().min_w_0().child(StringView::new(olo_kit::tr!("{} ({} driver) draws {}", g.name, g.driver, what)).wrap(true))),
             );
         }
-        ui.add(
-            div()
-                .pl(px(label_w + m::TEXT_INSET))
-                .child(StringView::new("Each display is drawn by the graphics it's wired to, so no frame crosses between them; the second sleeps while nothing uses it.").dim(true).wrap(true)),
-        );
+        if boot_known {
+            ui.add(
+                div()
+                    .pl(px(label_w + m::TEXT_INSET))
+                    .child(StringView::new("Each display is drawn by the graphics it's wired to, so no frame crosses between them; the second sleeps while nothing uses it.").dim(true).wrap(true)),
+            );
+        }
     });
 }
 

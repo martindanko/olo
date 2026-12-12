@@ -823,6 +823,7 @@ mod tests {
                 };
                 // (As a daemon of before pins' pictures says it: no `pins`.)
                 let status = olo_armada_proto::DaemonStatus {
+                    wire: 0,
                     version: "0.9".into(),
                     protocol_version: 1,
                     pid: 1,
@@ -841,6 +842,7 @@ mod tests {
                     monitor_heartbeat_ms: 0,
                     monitor_at_rest: false,
                     ordered_views: true,
+                    change_harness: false,
                     files: true,
                     path_limits_unkept: Vec::new(),
                     old_ssh_folders: Vec::new(),

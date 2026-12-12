@@ -415,20 +415,20 @@ impl Review {
                     _ => p.evr.clone(),
                 };
                 let action = match i.action.as_str() {
-                    "Upgrade" => "Update",
-                    "Install" => "Install",
-                    "Downgrade" => "Downgrade",
-                    "Reinstall" => "Reinstall",
-                    "Remove" => "Remove",
+                    "Upgrade" => olo_kit::tr!("Update"),
+                    "Install" => olo_kit::tr!("Install"),
+                    "Downgrade" => olo_kit::tr!("Downgrade"),
+                    "Reinstall" => olo_kit::tr!("Reinstall"),
+                    "Remove" => olo_kit::tr!("Remove"),
                     other => other,
                 };
                 let why = match i.reason.as_str() {
-                    "User" => "Chosen",
-                    "Dependency" => "Needed",
-                    "Weak Dependency" => "Recommended",
-                    "Clean" => "No longer needed",
-                    "Obsoleted" => "Replaced by another",
-                    "Group" => "In a group",
+                    "User" => olo_kit::tr!("Chosen"),
+                    "Dependency" => olo_kit::tr!("Needed"),
+                    "Weak Dependency" => olo_kit::tr!("Recommended"),
+                    "Clean" => olo_kit::tr!("No longer needed"),
+                    "Obsoleted" => olo_kit::tr!("Replaced by another"),
+                    "Group" => olo_kit::tr!("In a group"),
                     other => other,
                 };
                 // (Nothing to download, from pacman's cache: said as nothing.)
@@ -987,7 +987,7 @@ impl View for Review {
                     col = col.child(StringView::new(r.problems.join("\n")).wrap(true).color(style::c(color)));
                 }
                 let items = self.items_list(cx);
-                col = col.child(div().flex_1().min_h_0().child(crate::well(cx, p.list_background, items)));
+                col = col.child(div().flex_1().min_h_0().child(items));
                 if !may {
                     col = col.child(StringView::new(dnf::why_not()).dim(true).wrap(true));
                 }
@@ -1051,7 +1051,7 @@ impl View for Review {
                 }
                 // What it was, still there to read.
                 let items = self.items_list(cx);
-                col = col.child(div().flex_1().min_h_0().child(crate::well(cx, p.list_background, items)));
+                col = col.child(div().flex_1().min_h_0().child(items));
                 let mut buttons = button_row().child(Button::new("Close").default(!(self.restart && r.is_ok())).on_click(cx.msg(Msg::Close)));
                 if self.restart && r.is_ok() {
                     buttons = buttons.child(Button::new("Restart Now").id("restart").default(true).on_click(cx.msg(Msg::Restart)));
